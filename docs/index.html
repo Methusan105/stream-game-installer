@@ -92,7 +92,6 @@ const REPO = "Methusan105/Games-and-Programs";
 const EXE_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr/GameInstaller.exe";
 const PS1_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr/GameInstaller.ps1";
 let PKG_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr";
-let BIN_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr/stream_install-x86_64";
 
 let games = [], selected = null;
 const $ = (id) => document.getElementById(id);
@@ -178,9 +177,11 @@ function buildCommand() {
       `if (!(Test-Path $p)) { Invoke-WebRequest -UseBasicParsing -Uri '${EXE_URL}' -OutFile $p }; ` +
       `& $p --install '${manifest}' '${dir}'"`;
   }
-  // One static-ish binary, needs only glibc and libcurl, so it runs on any x86_64
-  // distribution instead of assuming a package manager.
-  return `tmp=$(mktemp -d) && curl -fsSL '${BIN_URL}' -o "$tmp/stream_install" && ` +
+  // Arch is the target: use the installed binary, otherwise pull this package and run
+  // from an unpacked copy.
+  return `if command -v stream_install >/dev/null; then stream_install${extra} '${manifest}' '${dir}'; ` +
+    `else tmp=$(mktemp -d) && curl -fsSL '${PKG_URL}' -o "$tmp/pkg.tar.zst" && ` +
+    `tar -xf "$tmp/pkg.tar.zst" -C "$tmp" && "$tmp/usr/bin/stream_install"${extra} '${manifest}' '${dir}'; fi`;}' -o "$tmp/stream_install" && ` +
     `chmod +x "$tmp/stream_install" && "$tmp/stream_install"${extra} '${manifest}' '${dir}'`;} '${manifest}' '${dir}'; ` +
     `else cd "$tmp" && curl -fsSL '${PKG_URL}' -o pkg.tar.zst && tar -xf pkg.tar.zst && ` +
     `./usr/bin/stream_install${extra} '${manifest}' '${dir}'; fi`;
@@ -199,7 +200,7 @@ $("make").onclick = () => {
   $("explain").style.display = "block";
   $("explain").textContent = detectOs() === "windows"
     ? "Paste it into PowerShell. It fetches GameInstaller.exe once, then streams the parts into the folder you chose; progress prints in that window."
-    : "Paste it into a terminal. It downloads one binary that needs only glibc and libcurl — so it works on any x86_64 distribution — and streams the parts into the folder you chose.";
+    : "Paste it into an Arch terminal. It uses `stream_install` if it is installed, otherwise fetches the package and runs from an unpacked copy, then streams the parts into the folder you chose.";
 };
 $("copy").onclick = async () => {
   try {
