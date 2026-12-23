@@ -181,10 +181,7 @@ function buildCommand() {
   // from an unpacked copy.
   return `if command -v stream_install >/dev/null; then stream_install${extra} '${manifest}' '${dir}'; ` +
     `else tmp=$(mktemp -d) && curl -fsSL '${PKG_URL}' -o "$tmp/pkg.tar.zst" && ` +
-    `tar -xf "$tmp/pkg.tar.zst" -C "$tmp" && "$tmp/usr/bin/stream_install"${extra} '${manifest}' '${dir}'; fi`;}' -o "$tmp/stream_install" && ` +
-    `chmod +x "$tmp/stream_install" && "$tmp/stream_install"${extra} '${manifest}' '${dir}'`;} '${manifest}' '${dir}'; ` +
-    `else cd "$tmp" && curl -fsSL '${PKG_URL}' -o pkg.tar.zst && tar -xf pkg.tar.zst && ` +
-    `./usr/bin/stream_install${extra} '${manifest}' '${dir}'; fi`;
+    `tar -xf "$tmp/pkg.tar.zst" -C "$tmp" && "$tmp/usr/bin/stream_install"${extra} '${manifest}' '${dir}'; fi`;
 }
 
 $("search").oninput = (e) => render(e.target.value);
