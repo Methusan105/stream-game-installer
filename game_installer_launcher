@@ -1,0 +1,188 @@
+#!/bin/bash
+set -uo pipefail
+
+if [[ -t 1 ]] && [[ "${TERM:-}" != "dumb" ]] && [[ -z "${NO_COLOR:-}" ]]; then
+  bold=$'\033[1m'
+  dim=$'\033[2m'
+  cyan=$'\033[1;36m'
+  green=$'\033[1;32m'
+  red=$'\033[1;31m'
+  reset=$'\033[0m'
+else
+  bold=""; dim=""; cyan=""; green=""; red=""; reset=""
+fi
+
+case "${LC_ALL:-}${LC_CTYPE:-}${LANG:-}" in
+  *UTF-8* | *utf-8* | *utf8* | *UTF8*) unicode=1 ;;
+  *) unicode=0 ;;
+esac
+
+if (( unicode )); then
+  tl="╭"; tr="╮"; bl="╰"; br="╯"; h="─"; v="│"; dot="·"; arrow="→"
+else
+  tl="+"; tr="+"; bl="+"; br="+"; h="-"; v="|"; dot="-"; arrow="->"
+fi
+
+pause() {
+  [[ -t 0 ]] || return 0
+  echo
+  read -rp "  ${dim}Press Enter to close${reset} " _
+}
+
+interior=42
+
+rule() {
+  local out=""
+  while (( ${#out} < interior )); do out+="$h"; done
+  printf '%s' "$out"
+}
+
+row() {
+  local plain="$1" tint="${2:-}"
+  local pad=$(( interior - 2 - ${#plain} ))
+  (( pad < 0 )) && pad=0
+  printf '  %s  %s%s%s%*s%s\n' "$v" "$tint" "$plain" "${tint:+$reset}" "$pad" "" "$v"
+}
+
+banner() {
+  printf '  %s%s%s\n' "$tl" "$(rule)" "$tr"
+  row "Stream Game Installer" "$bold"
+  row "streaming tar, no archive on disk" "$dim"
+  printf '  %s%s%s\n\n' "$bl" "$(rule)" "$br"
+}
+
+# A transfer is cancelled with Ctrl-C, and that must not cancel the menu too: the
+# parent ignores the interrupt while the child, in its own reset subshell, takes it.
+run_tool() {
+  local tool="$1"
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    printf '  %smissing binary%s %s\n' "$red" "$reset" "$tool" >&2
+    return 1
+  fi
+  trap '' INT
+  # The tools install their own SIGINT handler, which overrides what this shell
+  # passes down, so Ctrl-C still stops the tool while the menu stays alive.
+  "$tool" "${@:2}"
+  local rc=$?
+  trap - INT
+  return "$rc"
+}
+
+show_menu() {
+  banner
+  printf '  %s1%s  Open the launcher window %s releases, folder, connections\n' "$cyan" "$reset" "$dot"
+  printf '  %s2%s  Pack a game folder into split parts\n' "$cyan" "$reset"
+  printf '  %s3%s  Pack an update %s one patch per base version\n' "$cyan" "$reset" "$dot"
+  printf '  %s4%s  Install or update by streaming (terminal)\n' "$cyan" "$reset"
+  printf '  %s5%s  Check whether a game has an update\n' "$cyan" "$reset"
+  printf '  %s6%s  Pack every update in a folder, in order\n' "$cyan" "$reset"
+  printf '  %s0%s  Quit\n' "$cyan" "$reset"
+  printf '\n  %sChoose%s [1-6, Enter for the window] ' "$dim" "$reset"
+}
+
+# Back at the menu after every action, so a cancelled transfer never closes the
+# tool: press Ctrl-C to drop a stream, then pick something else.
+main() {
+  local choice="${1:-}"
+  local interactive=0
+  [[ $# -eq 0 ]] && interactive=1
+
+  while true; do
+    if [[ -z "$choice" ]]; then
+      show_menu
+      read -r choice || choice="0"
+      echo
+    fi
+
+    case "${choice:-1}" in
+      0 | q | quit | exit) return 0 ;;
+      *) run_choice "$choice" ;;
+    esac
+
+    (( interactive )) || return 0
+    printf '\n  %sEnter for the menu, q to quit%s ' "$dim" "$reset"
+    read -r again || return 0
+    [[ "$again" == "q" ]] && return 0
+    choice=""
+  done
+}
+
+run_choice() {
+  local choice="$1"
+  case "$choice" in
+    1) run_tool stream_install --ui ;;
+    2) run_tool pack_game ;;
+    3)
+      printf '  %sPack%s 1) a folder of changed files (no base needed)  2) from previous manifests\n' "$dim" "$reset"
+      printf '  %schoose%s [1/2] ' "$dim" "$reset"
+      read -r how
+      local args=()
+
+      if [[ "$how" != "2" ]]; then
+        printf '  %sVersion this update brings%s (e.g. v498.592 (B26910878), blank to skip): ' "$dim" "$reset"
+        read -r version
+        printf '  %sFile listing paths to delete%s (blank for none): ' "$dim" "$reset"
+        read -r removals
+        printf '  %sBase game manifest%s (URL or path to chain this update onto, blank to skip): ' "$dim" "$reset"
+        read -r base
+        args+=(--payload)
+        [[ -n "$version" ]] && args+=(--target-version "$version")
+        [[ -n "$removals" ]] && args+=(--removed "$removals")
+        [[ -n "$base" ]] && args+=(--link "$base")
+      else
+        printf '  %sPrevious manifests%s (game_installer.json per version, separated by spaces): ' "$dim" "$reset"
+        read -r -a bases
+        for base in "${bases[@]}"; do
+          [[ -n "$base" ]] && args+=(--update-from "$base")
+        done
+        if (( ${#args[@]} == 0 )); then
+          printf '  %snothing to patch from%s\n' "$red" "$reset" >&2
+          return 1
+        fi
+      fi
+
+      run_tool pack_game "${args[@]}"
+      ;;
+    4)
+      if [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]]; then
+        printf '  %s%s%s private repositories need %sGH_TOKEN%s set\n\n' \
+          "$dim" "$dot" "$reset" "$cyan" "$reset"
+      fi
+      run_tool stream_install --ask
+      ;;
+    6)
+      printf '  %sFolder holding one subfolder per update%s (named like v461.691): ' "$dim" "$reset"
+      read -r parent
+      printf '  %sBase game manifest%s (URL or path to chain onto, blank to skip): ' "$dim" "$reset"
+      read -r base
+      local args=(--batch "$parent")
+      [[ -n "$base" ]] && args+=(--link "$base")
+      run_tool pack_game "${args[@]}"
+      ;;
+    5)
+      printf '  %sRelease URL or installed folder first?%s [release/installed] ' "$dim" "$reset"
+      read -r which
+      if [[ "$which" == "installed" ]]; then
+        printf '  Installed folder: '
+        read -r folder
+        printf '  Release URL or manifest: '
+        read -r source
+      else
+        printf '  %sRelease URL or manifest%s: ' "$dim" "$reset"
+        read -r source
+        printf '  %sInstalled folder%s: ' "$dim" "$reset"
+        read -r folder
+      fi
+      run_tool stream_install --check "$source" "$folder"
+      ;;
+    *)
+      printf '  %sunknown choice%s %s\n' "$red" "$reset" "$choice" >&2
+      return 1
+      ;;
+  esac
+}
+
+main "$@"
+status=$?
+(( $# == 0 )) && pause
+exit "$status"
