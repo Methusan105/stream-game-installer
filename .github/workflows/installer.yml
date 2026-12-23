@@ -70,6 +70,44 @@ jobs:
           path: GameInstaller.exe
           if-no-files-found: error
 
+  linux-cli:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build tools
+        run: pacman -Syu --noconfirm --needed gcc nlohmann-json curl glibc
+
+      - name: Build a distro-neutral binary
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          # No GTK here: the window is an optional extra, so this binary needs only
+          # glibc and libcurl, which every x86_64 distribution has.
+          g++ -std=c++17 -O2 -Wall -Wextra -DNDEBUG \
+            stream_install.cpp gui_gtk.cpp -o stream_install-x86_64 -lcurl -pthread
+          strip stream_install-x86_64
+          ldd stream_install-x86_64 || true
+          if ldd stream_install-x86_64 | grep -qi 'gtk\|glib-2'; then
+            echo "::error::the portable binary picked up a GTK dependency"
+            exit 1
+          fi
+          ./stream_install-x86_64 --version
+
+      - name: Publish it
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gh release view mr --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create mr --repo "$GITHUB_REPOSITORY" --title "mr" \
+              --notes "Installer package and the pacman database."
+          gh release upload mr stream_install-x86_64 --repo "$GITHUB_REPOSITORY" --clobber
+
   build:
     runs-on: ubuntu-latest
     container:
