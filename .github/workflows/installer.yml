@@ -35,7 +35,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Cross toolchain
-        run: pacman -Syu --noconfirm --needed mingw-w64-gcc nlohmann-json
+        run: pacman -Syu --noconfirm --needed mingw-w64-gcc nlohmann-json github-cli
 
       - name: Build GameInstaller.exe
         shell: bash
@@ -78,7 +78,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build tools
-        run: pacman -Syu --noconfirm --needed gcc nlohmann-json curl glibc
+        run: pacman -Syu --noconfirm --needed gcc nlohmann-json curl glibc github-cli
 
       - name: Build a distro-neutral binary
         shell: bash
