@@ -1,0 +1,31 @@
+# Stream Game Installer
+
+Streams a game from release assets straight into a folder: no archive on disk, split
+tar parts, per-file verification and repair, and update chains that apply themselves.
+
+## Use it
+
+Open **https://methusan105.github.io/stream-game-installer/** — pick a release, say where
+it should go, and copy the one-liner it writes. That command runs on your machine:
+
+- **Windows**: fetches `GameInstaller.exe` once and streams the parts into the folder.
+- **Linux**: uses `stream_install` if it is installed, otherwise unpacks the package into
+  a temporary folder and runs from there.
+
+Nothing installs from the browser itself — the page only builds the command, so there is
+no daemon to run, no token, and nothing to keep in step.
+
+## Parts
+
+- `docs/index.html` — the page above (GitHub Pages, branch `main`, folder `/docs`).
+- Windows: `GameInstaller.exe` (native window, console menu, `--pack`, `--install`) from
+  [Games-and-Programs → siw](https://github.com/Methusan105/Games-and-Programs/releases/tag/siw).
+- Linux: `stream-game-installer` package from
+  [archconfig → mr](https://github.com/Methusan105/archconfig/releases/tag/mr) (Arch, `gtk4` +
+  `curl`), with the same manifest format.
+
+## Manifests
+
+`game_installer.json` lists the parts, and every member with its path, size, byte offset
+and which part holds it — which is what makes verify, one-file repair and resumable
+streaming possible. `next` points at the following update, so a chain applies itself.
