@@ -89,9 +89,9 @@ pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padd
 </main>
 <script>
 const REPO = "Methusan105/Games-and-Programs";
-const EXE_URL = "https://github.com/Methusan105/Games-and-Programs/releases/download/siw/GameInstaller.exe";
-const PS1_URL = "https://github.com/Methusan105/Games-and-Programs/releases/download/siw/GameInstaller.ps1";
-let PKG_URL = "https://github.com/Methusan105/archconfig/releases/download/mr";
+const EXE_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr/GameInstaller.exe";
+const PS1_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr/GameInstaller.ps1";
+let PKG_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr";
 
 let games = [], selected = null;
 const $ = (id) => document.getElementById(id);
@@ -106,7 +106,7 @@ function detectOs() {
 }
 
 async function loadPackageUrl() {
-  const mr = await fetch("https://api.github.com/repos/Methusan105/archconfig/releases/tags/mr", {
+  const mr = await fetch("https://api.github.com/repos/Methusan105/stream-game-installer/releases/tags/mr", {
     headers: { Accept: "application/vnd.github+json" },
   }).then(r => r.json()).catch(() => null);
   const asset = (mr && mr.assets || []).find(a => (a.name || "").endsWith(".pkg.tar.zst"));

@@ -51,6 +51,18 @@ jobs:
           file GameInstaller.exe
           ls -l GameInstaller.exe
 
+      - name: Publish the exe
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gh release view mr --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create mr --repo "$GITHUB_REPOSITORY" --title "mr" \
+              --notes "Installer package and the pacman database."
+          gh release upload mr GameInstaller.exe --repo "$GITHUB_REPOSITORY" --clobber
+
       - name: Upload the exe
         uses: actions/upload-artifact@v4
         with:
