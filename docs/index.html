@@ -178,10 +178,13 @@ function buildCommand() {
       `& $p --install '${manifest}' '${dir}'"`;
   }
   // Arch is the target: use the installed binary, otherwise pull this package and run
-  // from an unpacked copy.
-  return `if command -v stream_install >/dev/null; then stream_install${extra} '${manifest}' '${dir}'; ` +
-    `else tmp=$(mktemp -d) && curl -fsSL '${PKG_URL}' -o "$tmp/pkg.tar.zst" && ` +
-    `tar -xf "$tmp/pkg.tar.zst" -C "$tmp" && "$tmp/usr/bin/stream_install"${extra} '${manifest}' '${dir}'; fi`;
+  // from an unpacked copy. The work is handed to sh so bash, zsh, fish and the rest all
+  // run the same line, with the paths passed as arguments rather than pasted into it.
+  const script =
+    `if command -v stream_install >/dev/null; then stream_install${extra} "$1" "$2"; ` +
+    `else tmp=$(mktemp -d) && curl -fsSL "$3" -o "$tmp/pkg.tar.zst" && ` +
+    `tar -xf "$tmp/pkg.tar.zst" -C "$tmp" && "$tmp/usr/bin/stream_install"${extra} "$1" "$2"; fi`;
+  return `sh -c ${shellQuote(script)} sh ${shellQuote(manifest)} ${shellQuote(dir)} ${shellQuote(PKG_URL)}`;
 }
 
 $("search").oninput = (e) => render(e.target.value);
@@ -197,7 +200,7 @@ $("make").onclick = () => {
   $("explain").style.display = "block";
   $("explain").textContent = detectOs() === "windows"
     ? "Paste it into PowerShell. It fetches GameInstaller.exe once, then streams the parts into the folder you chose; progress prints in that window."
-    : "Paste it into an Arch terminal. It uses `stream_install` if it is installed, otherwise fetches the package and runs from an unpacked copy, then streams the parts into the folder you chose.";
+    : "Paste it into any Arch terminal — bash, zsh, fish, sh. It uses `stream_install` if it is installed, otherwise fetches the package and runs from an unpacked copy, then streams the parts into the folder you chose.";
 };
 $("copy").onclick = async () => {
   try {

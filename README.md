@@ -10,7 +10,8 @@ it should go, and copy the one-liner it writes. That command runs on your machin
 
 - **Windows**: fetches `GameInstaller.exe` once and streams the parts into the folder.
 - **Linux**: uses `stream_install` if it is installed, otherwise unpacks the package into
-  a temporary folder and runs from there.
+  a temporary folder and runs from there. The line hands the work to `sh`, so it pastes
+  the same into bash, zsh, fish or plain sh.
 
 Nothing installs from the browser itself — the page only builds the command, so there is
 no daemon to run, no token, and nothing to keep in step.
