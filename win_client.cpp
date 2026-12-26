@@ -23,7 +23,9 @@ int main() {
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -148,9 +150,51 @@ std::string fetch_text(const std::string& url) {
 struct FeedContext {
     FILE* tar_stdin = nullptr;
     uint64_t received = 0;
-    std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
     uint64_t total = 0;
+    size_t part = 0;
+    size_t parts = 0;
+    std::chrono::steady_clock::time_point started = std::chrono::steady_clock::now();
+    std::chrono::steady_clock::time_point last = started;
+    uint64_t last_bytes = 0;
+    double smoothed = 0.0;
+    bool line_open = false;
 };
+
+std::string clock_text(double seconds) {
+    if (!(seconds > 0.0) || !std::isfinite(seconds)) return "--";
+    const long whole = static_cast<long>(seconds);
+    char buffer[32];
+    if (whole >= 3600)
+        std::snprintf(buffer, sizeof buffer, "%ld:%02ld:%02ld", whole / 3600, (whole / 60) % 60,
+                      whole % 60);
+    else
+        std::snprintf(buffer, sizeof buffer, "%02ld:%02ld", whole / 60, whole % 60);
+    return buffer;
+}
+
+void render_progress(FeedContext& context) {
+    const double fraction =
+        context.total > 0 ? std::min(1.0, static_cast<double>(context.received) /
+                                              static_cast<double>(context.total))
+                          : 0.0;
+    const int width = 24;
+    const int filled = static_cast<int>(fraction * width);
+    std::string bar(static_cast<size_t>(std::max(0, filled)), '#');
+    bar.append(static_cast<size_t>(std::max(0, width - filled)), '-');
+    const double remaining =
+        context.total > context.received ? static_cast<double>(context.total - context.received)
+                                         : 0.0;
+    const std::string eta =
+        (context.smoothed > 0.0 && remaining > 0.0) ? clock_text(remaining / context.smoothed)
+                                                    : "--";
+    char percent[16];
+    std::snprintf(percent, sizeof percent, "%5.1f%%", fraction * 100.0);
+    std::cout << "\r  [" << bar << "] " << percent << "  " << human(context.received) << " / "
+              << human(context.total) << "  " << human(static_cast<uint64_t>(context.smoothed))
+              << "/s  ETA " << eta << "  part " << context.part << "/" << context.parts
+              << "   " << std::flush;
+    context.line_open = true;
+}
 
 bool stream_url_into(const std::string& url, uint64_t from, FeedContext& context) {
     return http_get(url, from, [&](const char* data, size_t size) {
@@ -159,6 +203,17 @@ bool stream_url_into(const std::string& url, uint64_t from, FeedContext& context
             std::fflush(context.tar_stdin);
         }
         context.received += size;
+        const auto now = std::chrono::steady_clock::now();
+        const double elapsed = std::chrono::duration<double>(now - context.last).count();
+        if (elapsed >= 0.2) {
+            const double instant =
+                static_cast<double>(context.received - context.last_bytes) / elapsed;
+            context.smoothed =
+                context.smoothed <= 0.0 ? instant : context.smoothed * 0.7 + instant * 0.3;
+            context.last = now;
+            context.last_bytes = context.received;
+            render_progress(context);
+        }
         return size;
     });
 }
@@ -372,7 +427,8 @@ int do_install(const std::string& source, const std::string& target_argument) {
     const fs::path target = fs::absolute(expand(target_argument));
     fs::create_directories(target);
     const std::string title = manifest.value("game_title", std::string("the game"));
-    const uint64_t total = manifest.value("archive_bytes", uint64_t {0});
+    uint64_t total = manifest.value("archive_bytes",
+                                    manifest.value("total_uncompressed_bytes", uint64_t {0}));
     const bool keep = keep_part_enabled(target);
 
     std::string base = source;
@@ -390,6 +446,9 @@ int do_install(const std::string& source, const std::string& target_argument) {
     if (urls.empty()) {
         std::cerr << "Error: the manifest lists no parts" << std::endl;
         return 1;
+    }
+    if (total == 0) {
+        for (const uint64_t size : sizes) total += size;
     }
 
     ResumePoint resume = load_resume(target);
@@ -424,25 +483,25 @@ int do_install(const std::string& source, const std::string& target_argument) {
             continue;
         }
         const uint64_t from = static_cast<int>(index) == resume.part ? resume.offset : 0;
-        std::cout << "  [" << (index + 1) << "/" << urls.size() << "] fetched" << std::endl;
+        context.part = index + 1;
+        context.parts = urls.size();
+        render_progress(context);
         if (!stream_url_into(urls[index], from, context)) {
-            std::cerr << "\n  that part failed; rerun to resume" << std::endl;
+            if (context.line_open) std::cout << std::endl;
+            std::cerr << "  that part failed; rerun to resume" << std::endl;
             save_resume(target, static_cast<int>(index), context.received, keep);
             std::fclose(tar_stdin);
             win::terminate(static_cast<int>(tar.info.dwProcessId));
             return 1;
         }
-        const double seconds =
-            std::chrono::duration<double>(std::chrono::steady_clock::now() - context.started)
-                .count();
-        const double rate = seconds > 0 ? static_cast<double>(context.received) / seconds : 0;
-        std::cout << "\r  " << human(context.received) << " / " << human(total) << "  "
-                  << human(static_cast<uint64_t>(rate)) << "/s" << std::flush;
+        context.last = std::chrono::steady_clock::now();
+        context.last_bytes = context.received;
         progress.seekp(0);
         progress << "downloaded " << context.received << "\ntotal " << total << "\n";
         progress.flush();
         save_resume(target, static_cast<int>(index) + 1, 0, keep);
     }
+    if (context.line_open) std::cout << std::endl;
 
     std::fclose(tar_stdin);
     const int code = win::wait_for(tar);
