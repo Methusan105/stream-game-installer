@@ -113,7 +113,7 @@ async function loadPackageUrl() {
   const asset = assets.find(a => (a.name || "").endsWith(".pkg.tar.zst"));
   if (asset) PKG_URL = asset.browser_download_url;
   const exe = assets.find(a => a.name === "GameInstaller.exe");
-  if (exe && exe.updated_at) EXE_NAME = `GameInstaller-${exe.updated_at.slice(0, 10).replace(/-/g, "")}.exe`;
+  if (exe && exe.updated_at) EXE_NAME = `GameInstaller-${exe.updated_at.slice(0, 16).replace(/[-:T]/g, "")}.exe`;
 }
 
 async function load() {
