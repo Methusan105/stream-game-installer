@@ -92,6 +92,7 @@ const REPO = "Methusan105/Games-and-Programs";
 const EXE_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr/GameInstaller.exe";
 const PS1_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr/GameInstaller.ps1";
 let PKG_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr";
+let EXE_NAME = "GameInstaller.exe";
 
 let games = [], selected = null;
 const $ = (id) => document.getElementById(id);
@@ -109,8 +110,11 @@ async function loadPackageUrl() {
   const mr = await fetch("https://api.github.com/repos/Methusan105/stream-game-installer/releases/tags/mr", {
     headers: { Accept: "application/vnd.github+json" },
   }).then(r => r.json()).catch(() => null);
-  const asset = (mr && mr.assets || []).find(a => (a.name || "").endsWith(".pkg.tar.zst"));
+  const assets = (mr && mr.assets) || [];
+  const asset = assets.find(a => (a.name || "").endsWith(".pkg.tar.zst"));
   if (asset) PKG_URL = asset.browser_download_url;
+  const exe = assets.find(a => a.name === "GameInstaller.exe");
+  if (exe && exe.updated_at) EXE_NAME = `GameInstaller-${exe.updated_at.slice(0, 10).replace(/-/g, "")}.exe`;
 }
 
 async function load() {
@@ -173,9 +177,9 @@ function buildCommand() {
   const manifest = selected.manifest;
 
   if (os === "windows") {
-    return `powershell -NoProfile -ExecutionPolicy Bypass -Command "$p=Join-Path $env:TEMP 'GameInstaller.exe'; ` +
+    return `powershell -NoProfile -ExecutionPolicy Bypass -Command "$p=Join-Path $env:TEMP '${EXE_NAME}'; ` +
       `if (!(Test-Path $p)) { Invoke-WebRequest -UseBasicParsing -Uri '${EXE_URL}' -OutFile $p }; ` +
-      `& $p --install '${manifest}' '${dir}'"`;
+      `& $p --install ${psQuote(manifest)} ${psQuote(dir)}"`;
   }
   // Arch is the target: use the installed binary, otherwise pull this package and run
   // from an unpacked copy. The work is handed to sh so bash, zsh, fish and the rest all
