@@ -147,6 +147,19 @@ std::string fetch_text(const std::string& url) {
     return body;
 }
 
+std::string human(uint64_t bytes) {
+    static const char* units[] = {"B", "KiB", "MiB", "GiB", "TiB"};
+    double value = static_cast<double>(bytes);
+    int unit = 0;
+    while (value >= 1024.0 && unit < 4) {
+        value /= 1024.0;
+        ++unit;
+    }
+    char buffer[64];
+    std::snprintf(buffer, sizeof buffer, "%.2f %s", value, units[unit]);
+    return buffer;
+}
+
 struct FeedContext {
     FILE* tar_stdin = nullptr;
     uint64_t received = 0;
@@ -252,19 +265,6 @@ void save_resume(const fs::path& target, int part, uint64_t offset, bool keep) {
 bool keep_part_enabled(const fs::path& target) {
     std::error_code error;
     return fs::exists(target / ".stream-install.keep", error) && !error;
-}
-
-std::string human(uint64_t bytes) {
-    static const char* units[] = {"B", "KiB", "MiB", "GiB", "TiB"};
-    double value = static_cast<double>(bytes);
-    int unit = 0;
-    while (value >= 1024.0 && unit < 4) {
-        value /= 1024.0;
-        ++unit;
-    }
-    char buffer[64];
-    std::snprintf(buffer, sizeof buffer, "%.2f %s", value, units[unit]);
-    return buffer;
 }
 
 // ------------------------------------------------------------------- tar ---
