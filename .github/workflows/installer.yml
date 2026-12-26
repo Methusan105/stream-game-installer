@@ -4,9 +4,6 @@ name: Stream Game Installer
 # server (including a connection that dies mid-part), and publishes the package
 # plus the refreshed methurepos database to the 'mr' release.
 #
-# The Windows copy of the page lives in GameInstaller.ps1 inside this repo, so
-# it ships here too. The Games-and-Programs 'siw' release needs a token for that
-# repository and is uploaded separately.
 
 on:
   workflow_dispatch:
@@ -95,10 +92,9 @@ jobs:
           set -Eeuo pipefail
                     cpp_pack=$(grep -oP 'kVersion = "\K[^"]+' pack_game.cpp)
           cpp_inst=$(grep -oP 'kVersion = "\K[^"]+' stream_install.cpp)
-          ps1=$(grep -oP '\$script:Version = "\K[^"]+' GameInstaller.ps1)
           pkg=$(grep -oP '^pkgver=\K.*' PKGBUILD)
-          echo "pack_game $cpp_pack | stream_install $cpp_inst | GameInstaller.ps1 $ps1 | PKGBUILD $pkg"
-          if [ "$cpp_pack" != "$cpp_inst" ] || [ "$cpp_pack" != "$ps1" ] || [ "$cpp_pack" != "$pkg" ]; then
+          echo "pack_game $cpp_pack | stream_install $cpp_inst | PKGBUILD $pkg"
+          if [ "$cpp_pack" != "$cpp_inst" ] || [ "$cpp_pack" != "$pkg" ]; then
             echo "::error::version strings disagree"
             exit 1
           fi
@@ -348,4 +344,4 @@ jobs:
           gh release upload mr "$work"/packages/*.pkg.tar.zst \
             "$work/methurepos.db" "$work/methurepos.db.tar.gz" \
             "$work/methurepos.files" "$work/methurepos.files.tar.gz" \
-            GameInstaller.ps1 --repo "$GITHUB_REPOSITORY" --clobber
+            --repo "$GITHUB_REPOSITORY" --clobber

@@ -19,8 +19,7 @@ no daemon to run, no token, and nothing to keep in step.
 ## Parts
 
 - `docs/index.html` — the page above (GitHub Pages, branch `main`, folder `/docs`).
-- Windows: `GameInstaller.exe` (native window, console menu, `--pack`, `--install`),
-  `GameInstaller.ps1` and its `GameInstaller.cmd` launcher from
+- Windows: `GameInstaller.exe` (native window, console menu, `--pack`, `--install`) from
   [stream-game-installer → mr](https://github.com/Methusan105/stream-game-installer/releases/tag/mr).
 - Linux: `stream-game-installer` package from the same
   [mr release](https://github.com/Methusan105/stream-game-installer/releases/tag/mr) (Arch,
