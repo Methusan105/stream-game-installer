@@ -21,8 +21,8 @@ no daemon to run, no token, and nothing to keep in step.
 - `docs/index.html` — the page above (GitHub Pages, branch `main`, folder `/docs`).
 - Windows: `GameInstaller.exe` (native window, console menu, `--pack`, `--install`) from
   [stream-game-installer → mr](https://github.com/Methusan105/stream-game-installer/releases/tag/mr).
-- Linux: `stream-game-installer` package from the same
-  [mr release](https://github.com/Methusan105/stream-game-installer/releases/tag/mr) (Arch,
+- Linux: `stream-game-installer` package from
+  [archconfig → mr](https://github.com/Methusan105/archconfig/releases/tag/mr) (Arch,
   `gtk4` + `curl`), with the same manifest format.
 
 ## Manifests

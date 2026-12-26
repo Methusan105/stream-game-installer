@@ -90,7 +90,7 @@ pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padd
 <script>
 const REPO = "Methusan105/Games-and-Programs";
 const EXE_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr/GameInstaller.exe";
-let PKG_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr";
+let PKG_URL = "https://github.com/Methusan105/archconfig/releases/download/mr";
 let EXE_NAME = "GameInstaller.exe";
 
 let games = [], selected = null;
@@ -106,7 +106,7 @@ function detectOs() {
 }
 
 async function loadPackageUrl() {
-  const mr = await fetch("https://api.github.com/repos/Methusan105/stream-game-installer/releases/tags/mr", {
+  const mr = await fetch("https://api.github.com/repos/Methusan105/archconfig/releases/tags/mr", {
     headers: { Accept: "application/vnd.github+json" },
   }).then(r => r.json()).catch(() => null);
   const assets = (mr && mr.assets) || [];
