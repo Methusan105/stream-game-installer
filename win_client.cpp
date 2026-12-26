@@ -171,6 +171,7 @@ struct FeedContext {
     uint64_t last_bytes = 0;
     double smoothed = 0.0;
     bool line_open = false;
+    int line_last = 0;
 };
 
 std::string clock_text(double seconds) {
@@ -185,27 +186,64 @@ std::string clock_text(double seconds) {
     return buffer;
 }
 
+int console_width() {
+    CONSOLE_SCREEN_BUFFER_INFO info;
+    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &info) &&
+        info.srWindow.Right >= info.srWindow.Left) {
+        return std::max(40, static_cast<int>(info.srWindow.Right - info.srWindow.Left + 1));
+    }
+    return 80;
+}
+
 void render_progress(FeedContext& context) {
     const double fraction =
         context.total > 0 ? std::min(1.0, static_cast<double>(context.received) /
                                               static_cast<double>(context.total))
                           : 0.0;
-    const int width = 24;
-    const int filled = static_cast<int>(fraction * width);
-    std::string bar(static_cast<size_t>(std::max(0, filled)), '#');
-    bar.append(static_cast<size_t>(std::max(0, width - filled)), '-');
     const double remaining =
         context.total > context.received ? static_cast<double>(context.total - context.received)
                                          : 0.0;
-    const std::string eta =
+    const std::string eta_text =
         (context.smoothed > 0.0 && remaining > 0.0) ? clock_text(remaining / context.smoothed)
                                                     : "--";
     char percent[16];
     std::snprintf(percent, sizeof percent, "%5.1f%%", fraction * 100.0);
-    std::cout << "\r  [" << bar << "] " << percent << "  " << human(context.received) << " / "
-              << human(context.total) << "  " << human(static_cast<uint64_t>(context.smoothed))
-              << "/s  ETA " << eta << "  part " << context.part << "/" << context.parts
-              << "   " << std::flush;
+    const std::string rate = human(static_cast<uint64_t>(context.smoothed)) + "/s";
+    const std::string amounts = human(context.received) + " / " + human(context.total);
+    const std::string part = "part " + std::to_string(context.part) + "/" +
+                             std::to_string(context.parts);
+    const int width = console_width() - 1;
+
+    std::string line;
+    const int bars[] = {24, 18, 12, 8, 4};
+    for (int bar_width : bars) {
+        const int filled = static_cast<int>(fraction * bar_width);
+        std::string bar(static_cast<size_t>(std::max(0, filled)), '#');
+        bar.append(static_cast<size_t>(std::max(0, bar_width - filled)), '-');
+        const std::string head = "  [" + bar + "] " + percent + "  " + amounts + "  " + rate;
+        const std::string full = head + "  ETA " + eta_text + "  " + part;
+        const std::string no_part = head + "  ETA " + eta_text;
+        const std::string bare = head;
+        if (static_cast<int>(full.size()) <= width) {
+            line = full;
+            break;
+        }
+        if (static_cast<int>(no_part.size()) <= width) {
+            line = no_part;
+            break;
+        }
+        if (static_cast<int>(bare.size()) <= width) {
+            line = bare;
+            break;
+        }
+        line = bare;
+    }
+    if (static_cast<int>(line.size()) > width) line.resize(static_cast<size_t>(width));
+    std::cout << "\r" << line;
+    const int pad = context.line_last - static_cast<int>(line.size());
+    if (pad > 0) std::cout << std::string(static_cast<size_t>(pad), ' ');
+    std::cout << std::flush;
+    context.line_last = static_cast<int>(line.size());
     context.line_open = true;
 }
 
@@ -464,7 +502,7 @@ int do_install(const std::string& source, const std::string& target_argument) {
     win::Child tar;
     win::spawn(tar, "tar.exe",
                {"-xf", "-", "-b", "512", "--no-same-owner", "--no-same-permissions",
-                "--overwrite", "-C", target.string()},
+                "-C", target.string()},
                true);
     if (!tar.started) {
         std::cerr << "Error: cannot run tar.exe" << std::endl;
@@ -496,6 +534,14 @@ int do_install(const std::string& source, const std::string& target_argument) {
         }
         context.last = std::chrono::steady_clock::now();
         context.last_bytes = context.received;
+        int tar_status = 0;
+        if (win::wait_for_any(tar, &tar_status) != 0) {
+            if (context.line_open) std::cout << std::endl;
+            std::cerr << "Error: tar.exe exited with " << (tar_status >> 8) << std::endl;
+            save_resume(target, static_cast<int>(index) + 1, 0, keep);
+            std::fclose(tar_stdin);
+            return 1;
+        }
         progress.seekp(0);
         progress << "downloaded " << context.received << "\ntotal " << total << "\n";
         progress.flush();
