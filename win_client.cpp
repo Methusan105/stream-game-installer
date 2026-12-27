@@ -84,13 +84,19 @@ bool http_get(const std::string& url, uint64_t from, const BodySink& sink, int* 
     const size_t host_start = url.find("://");
     if (host_start == std::string::npos) return false;
     const size_t path_start = url.find('/', host_start + 3);
-    const std::string host = url.substr(host_start + 3, path_start - host_start - 3);
+    std::string host = url.substr(host_start + 3, path_start - host_start - 3);
     const std::string path = path_start == std::string::npos ? "/" : url.substr(path_start);
+    INTERNET_PORT port = secure ? INTERNET_DEFAULT_HTTPS_PORT : INTERNET_DEFAULT_HTTP_PORT;
+    const size_t colon = host.rfind(':');
+    if (colon != std::string::npos && colon + 1 < host.size()) {
+        const int parsed = std::atoi(host.substr(colon + 1).c_str());
+        if (parsed > 0 && parsed <= 65535) port = static_cast<INTERNET_PORT>(parsed);
+        host = host.substr(0, colon);
+    }
 
     HttpClient client;
     if (client.session == nullptr) return false;
-    HINTERNET connection = WinHttpConnect(client.session, widen(host).c_str(),
-                                          secure ? INTERNET_DEFAULT_HTTPS_PORT : INTERNET_DEFAULT_HTTP_PORT, 0);
+    HINTERNET connection = WinHttpConnect(client.session, widen(host).c_str(), port, 0);
     if (connection == nullptr) return false;
     HINTERNET request = WinHttpOpenRequest(connection, L"GET", widen(path).c_str(), nullptr,
                                            WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
