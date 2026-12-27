@@ -51,30 +51,49 @@ pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padd
     <div class="games" id="games"><div class="hint">Loading releases…</div></div>
   </section>
   <aside>
-    <h2>Install</h2>
-    <div class="mono" id="picked" style="font-size:13px">No release selected</div>
+    <h2>Game installer</h2>
+    <label>What to do</label>
+    <select id="task">
+      <option value="install">Install a release</option>
+      <option value="pack">Pack a folder into release parts</option>
+    </select>
 
-    <label>Where it goes</label>
-    <input type="text" id="dir" placeholder="D:\Games\Some Game  or  /home/you/Games/Some Game" autocomplete="off">
+    <div id="install-fields">
+      <div class="mono" id="picked" style="font-size:13px">No release selected</div>
+
+      <label>Where it goes</label>
+      <input type="text" id="dir" placeholder="D:\Games\Some Game  or  /home/you/Games/Some Game" autocomplete="off">
+
+      <label>Connections per part</label>
+      <select id="connections">
+        <option value="1">1 — default, lowest memory</option>
+        <option value="2">2 — flattens slow patches</option>
+        <option value="4">4 — fastest measured on some links</option>
+      </select>
+
+      <label>If it is already installed</label>
+      <select id="mode">
+        <option value="update">Verify and apply only what is missing</option>
+        <option value="force">Download the base again</option>
+      </select>
+    </div>
+
+    <div id="pack-fields" style="display:none">
+      <label>Folder to pack</label>
+      <input type="text" id="packSrc" placeholder="D:\Games\Some Game  or  /home/you/Games/Some Game" autocomplete="off">
+
+      <label>Where the parts go</label>
+      <input type="text" id="packOut" placeholder="D:\Games\packed  or  /home/you/Games/packed" autocomplete="off">
+
+      <label>Part size (MB)</label>
+      <input type="text" id="packSize" value="2000" autocomplete="off">
+    </div>
 
     <label>This machine</label>
     <select id="os">
       <option value="auto">Detect from the browser</option>
       <option value="windows">Windows</option>
       <option value="linux">Linux</option>
-    </select>
-
-    <label>Connections per part</label>
-    <select id="connections">
-      <option value="1">1 — default, lowest memory</option>
-      <option value="2">2 — flattens slow patches</option>
-      <option value="4">4 — fastest measured on some links</option>
-    </select>
-
-    <label>If it is already installed</label>
-    <select id="mode">
-      <option value="update">Verify and apply only what is missing</option>
-      <option value="force">Download the base again</option>
     </select>
 
     <div style="margin-top:16px" class="row">
@@ -164,10 +183,35 @@ function render(query) {
       }
     };
   });
-  $("make").disabled = !selected || !$("dir").value.trim();
+  $("make").disabled = !canBuild();
+}
+
+function packCommand() {
+  const os = detectOs();
+  const source = $("packSrc").value.trim();
+  const out = $("packOut").value.trim();
+  const size = ($("packSize").value.trim() || "2000").replace(/[^0-9]/g, "") || "2000";
+
+  if (os === "windows") {
+    return `powershell -NoProfile -ExecutionPolicy Bypass -Command "$p=Join-Path $env:TEMP '${EXE_NAME}'; ` +
+      `if (!(Test-Path $p)) { Invoke-WebRequest -UseBasicParsing -Uri '${EXE_URL}' -OutFile $p }; ` +
+      `& $p --pack ${psQuote(source)} ${psQuote(out)} ${size}"`;
+  }
+  const script =
+    `if command -v pack_game >/dev/null; then pack_game "$1" "$2" "$3"; ` +
+    `else tmp=$(mktemp -d) && curl -fsSL "$4" -o "$tmp/pkg.tar.zst" && ` +
+    `tar -xf "$tmp/pkg.tar.zst" -C "$tmp" && "$tmp/usr/bin/pack_game" "$1" "$2" "$3"; fi`;
+  return `sh -c ${shellQuote(script)} sh ${shellQuote(source)} ${shellQuote(out)} ${shellQuote(size)} ${shellQuote(PKG_URL)}`;
+}
+
+function canBuild() {
+  if ($("task").value === "pack")
+    return !!$("packSrc").value.trim() && !!$("packOut").value.trim();
+  return !!selected && !!$("dir").value.trim();
 }
 
 function buildCommand() {
+  if ($("task").value === "pack") return packCommand();
   const dir = $("dir").value.trim();
   const connections = $("connections").value;
   const force = $("mode").value === "force";
@@ -193,7 +237,8 @@ function buildCommand() {
 $("search").oninput = (e) => render(e.target.value);
 $("refresh").onclick = load;
 $("make").onclick = () => {
-  if (!selected) return;
+  if (!canBuild()) return;
+  const pack = $("task").value === "pack";
   const command = buildCommand();
   $("command").textContent = command;
   $("command").style.display = "block";
@@ -201,9 +246,15 @@ $("make").onclick = () => {
   $("copy").textContent = "Copy";
   $("state").style.display = "none";
   $("explain").style.display = "block";
-  $("explain").textContent = detectOs() === "windows"
-    ? "Paste it into PowerShell. It fetches GameInstaller.exe once, then streams the parts into the folder you chose; progress prints in that window."
-    : "Paste it into any Arch terminal — bash, zsh, fish, sh. It uses `stream_install` if it is installed, otherwise fetches the package and runs from an unpacked copy, then streams the parts into the folder you chose.";
+  if (pack) {
+    $("explain").textContent = detectOs() === "windows"
+      ? "Paste it into PowerShell. It fetches GameInstaller.exe once, then packs the folder into split tar parts plus game_installer.json in the output folder."
+      : "Paste it into any Arch terminal — bash, zsh, fish, sh. It uses `pack_game` if it is installed, otherwise fetches the package and runs from an unpacked copy, then packs the folder into split tar parts plus game_installer.json.";
+  } else {
+    $("explain").textContent = detectOs() === "windows"
+      ? "Paste it into PowerShell. It fetches GameInstaller.exe once, then streams the parts into the folder you chose; progress prints in that window."
+      : "Paste it into any Arch terminal — bash, zsh, fish, sh. It uses `stream_install` if it is installed, otherwise fetches the package and runs from an unpacked copy, then streams the parts into the folder you chose.";
+  }
 };
 $("copy").onclick = async () => {
   try {
@@ -217,7 +268,18 @@ $("copy").onclick = async () => {
   $("state").textContent = "Select the text above if the clipboard refused.";
 };
 $("os").onchange = () => render($("search").value);
-$("dir").oninput = () => { $("make").disabled = !selected || !$("dir").value.trim(); };
+$("dir").oninput = () => { $("make").disabled = !canBuild(); };
+$("task").onchange = () => {
+  const pack = $("task").value === "pack";
+  $("install-fields").style.display = pack ? "none" : "block";
+  $("pack-fields").style.display = pack ? "block" : "none";
+  $("command").style.display = "none";
+  $("explain").style.display = "none";
+  $("copy").disabled = true;
+  $("make").disabled = !canBuild();
+};
+for (const id of ["packSrc", "packOut", "packSize"])
+  $(id).oninput = () => { $("make").disabled = !canBuild(); };
 load();
 </script>
 </body>
