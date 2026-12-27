@@ -106,6 +106,14 @@ pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padd
       <label>Part size (MB)</label>
       <input type="text" id="packSize" value="2000" autocomplete="off">
     </div>
+    <div style="flex:0 0 220px">
+      <label>This machine</label>
+      <select id="pos">
+        <option value="auto">Detect from the browser</option>
+        <option value="windows">Windows</option>
+        <option value="linux">Linux</option>
+      </select>
+    </div>
   </div>
 
   <label id="psourcelabel">Game folder</label>
@@ -142,8 +150,8 @@ const fmt = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : (b / 1e6).toFixed(1)
 const shellQuote = (s) => "'" + s.replace(/'/g, "'\\''") + "'";
 const psQuote = (s) => "'" + s.replace(/'/g, "''") + "'";
 
-function detectOs() {
-  const chosen = $("os").value;
+function detectOs(selectId) {
+  const chosen = $(selectId || "os").value;
   if (chosen !== "auto") return chosen;
   return navigator.userAgent.includes("Win") ? "windows" : "linux";
 }
@@ -153,7 +161,8 @@ async function loadPackageUrl() {
     headers: { Accept: "application/vnd.github+json" },
   }).then(r => r.json()).catch(() => null);
   const assets = (mr && mr.assets) || [];
-  const asset = assets.find(a => (a.name || "").endsWith(".pkg.tar.zst"));
+  const asset = assets.find(a => (a.name || "").startsWith("stream-game-installer-") &&
+                                   (a.name || "").endsWith(".pkg.tar.zst"));
   if (asset) PKG_URL = asset.browser_download_url;
   const exe = assets.find(a => a.name === "GameInstaller.exe");
   if (exe && exe.updated_at) EXE_NAME = `GameInstaller-${exe.updated_at.slice(0, 16).replace(/[-:T]/g, "")}.exe`;
@@ -211,7 +220,7 @@ function render(query) {
 }
 
 function packCommand() {
-  const os = detectOs();
+  const os = detectOs("pos");
   const kind = $("pkind").value;
   const source = $("packSrc").value.trim();
   const out = $("packOut").value.trim();
@@ -265,13 +274,13 @@ function buildCommand() {
 
 function packReady() {
   const kind = $("pkind").value;
-  if (detectOs() === "windows" && kind !== "game") return false;
+  if (detectOs("pos") === "windows" && kind !== "game") return false;
   return !!$("packSrc").value.trim() && (kind === "batch" || !!$("packOut").value.trim());
 }
 
 function updatePackUi() {
   const kind = $("pkind").value;
-  const windows = detectOs() === "windows";
+  const windows = detectOs("pos") === "windows";
   $("poutrow").style.display = kind === "batch" ? "none" : "block";
   $("pupdatefields").style.display = kind === "update" ? "block" : "none";
   $("psourcelabel").textContent = kind === "batch" ? "Parent folder of the update folders"
@@ -322,7 +331,7 @@ $("packMake").onclick = () => {
   $("packCopy").textContent = "Copy";
   $("packState").style.display = "none";
   $("packExplain").style.display = "block";
-  $("packExplain").textContent = detectOs() === "windows"
+  $("packExplain").textContent = detectOs("pos") === "windows"
     ? "Paste it into PowerShell. It fetches GameInstaller.exe once, then packs the folder into split tar parts plus game_installer.json in the output folder."
     : "Paste it into any Arch terminal — bash, zsh, fish, sh. It uses `pack_game` if it is installed, otherwise fetches the package and runs from an unpacked copy.";
 };
@@ -342,6 +351,7 @@ $("dir").oninput = () => { $("make").disabled = !canBuild(); };
 for (const id of ["packSrc", "packOut", "packSize", "packVersion"])
   $(id).oninput = updatePackUi;
 $("pkind").onchange = updatePackUi;
+$("pos").onchange = updatePackUi;
 updatePackUi();
 load();
 </script>
