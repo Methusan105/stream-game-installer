@@ -31,6 +31,9 @@ button.primary{background:var(--accent);border-color:var(--accent);color:#04121c
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
 pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:10px;overflow:auto;white-space:pre-wrap;word-break:break-all}
 .hint{color:var(--dim);font-size:12.5px;margin-top:8px}
+.pack{max-width:1280px;margin:0 auto 24px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px 22px}
+.pack h2{font-size:14px;margin:0 0 14px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+.pack .row{gap:12px;align-items:flex-end}
 .hint.bad{color:var(--bad)}
 .hint.ok{color:var(--ok)}
 </style>
@@ -51,43 +54,24 @@ pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padd
     <div class="games" id="games"><div class="hint">Loading releases…</div></div>
   </section>
   <aside>
-    <h2>Game installer</h2>
-    <label>What to do</label>
-    <select id="task">
-      <option value="install">Install a release</option>
-      <option value="pack">Pack a folder into release parts</option>
+    <h2>Install</h2>
+    <div class="mono" id="picked" style="font-size:13px">No release selected</div>
+
+    <label>Where it goes</label>
+    <input type="text" id="dir" placeholder="D:\Games\Some Game  or  /home/you/Games/Some Game" autocomplete="off">
+
+    <label>Connections per part</label>
+    <select id="connections">
+      <option value="1">1 — default, lowest memory</option>
+      <option value="2">2 — flattens slow patches</option>
+      <option value="4">4 — fastest measured on some links</option>
     </select>
 
-    <div id="install-fields">
-      <div class="mono" id="picked" style="font-size:13px">No release selected</div>
-
-      <label>Where it goes</label>
-      <input type="text" id="dir" placeholder="D:\Games\Some Game  or  /home/you/Games/Some Game" autocomplete="off">
-
-      <label>Connections per part</label>
-      <select id="connections">
-        <option value="1">1 — default, lowest memory</option>
-        <option value="2">2 — flattens slow patches</option>
-        <option value="4">4 — fastest measured on some links</option>
-      </select>
-
-      <label>If it is already installed</label>
-      <select id="mode">
-        <option value="update">Verify and apply only what is missing</option>
-        <option value="force">Download the base again</option>
-      </select>
-    </div>
-
-    <div id="pack-fields" style="display:none">
-      <label>Folder to pack</label>
-      <input type="text" id="packSrc" placeholder="D:\Games\Some Game  or  /home/you/Games/Some Game" autocomplete="off">
-
-      <label>Where the parts go</label>
-      <input type="text" id="packOut" placeholder="D:\Games\packed  or  /home/you/Games/packed" autocomplete="off">
-
-      <label>Part size (MB)</label>
-      <input type="text" id="packSize" value="2000" autocomplete="off">
-    </div>
+    <label>If it is already installed</label>
+    <select id="mode">
+      <option value="update">Verify and apply only what is missing</option>
+      <option value="force">Download the base again</option>
+    </select>
 
     <label>This machine</label>
     <select id="os">
@@ -106,6 +90,46 @@ pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padd
     <div class="hint" id="explain" style="display:none"></div>
   </aside>
 </main>
+
+<section class="pack" id="pack">
+  <h2>Pack</h2>
+  <div class="row">
+    <div style="flex:1">
+      <label>What to pack</label>
+      <select id="pkind">
+        <option value="game">A game folder — split tar parts plus manifest</option>
+        <option value="update">An update — only what is in this folder</option>
+        <option value="batch">Every update folder under one parent, in order</option>
+      </select>
+    </div>
+    <div style="flex:0 0 150px">
+      <label>Part size (MB)</label>
+      <input type="text" id="packSize" value="2000" autocomplete="off">
+    </div>
+  </div>
+
+  <label id="psourcelabel">Game folder</label>
+  <input type="text" id="packSrc" placeholder="/home/you/Games/Some Game  or  D:\Games\Some Game" autocomplete="off">
+
+  <div id="poutrow">
+    <label>Output folder</label>
+    <input type="text" id="packOut" placeholder="/home/you/Games/packed  or  D:\Games\packed" autocomplete="off">
+  </div>
+
+  <div id="pupdatefields" style="display:none">
+    <label>Target version (optional)</label>
+    <input type="text" id="packVersion" placeholder="1.2.0" autocomplete="off">
+  </div>
+
+  <div style="margin-top:16px" class="row">
+    <button class="primary" id="packMake" style="flex:1" disabled>Give me the pack command</button>
+    <button id="packCopy" disabled>Copy</button>
+  </div>
+
+  <div class="hint" id="packState" style="display:none"></div>
+  <pre id="packCommand" style="display:none"></pre>
+  <div class="hint" id="packExplain" style="display:none"></div>
+</section>
 <script>
 const REPO = "Methusan105/Games-and-Programs";
 const EXE_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr/GameInstaller.exe";
@@ -188,30 +212,35 @@ function render(query) {
 
 function packCommand() {
   const os = detectOs();
+  const kind = $("pkind").value;
   const source = $("packSrc").value.trim();
   const out = $("packOut").value.trim();
   const size = ($("packSize").value.trim() || "2000").replace(/[^0-9]/g, "") || "2000";
+  const version = $("packVersion").value.trim();
 
   if (os === "windows") {
+    if (kind !== "game") return "";
     return `powershell -NoProfile -ExecutionPolicy Bypass -Command "$p=Join-Path $env:TEMP '${EXE_NAME}'; ` +
       `if (!(Test-Path $p)) { Invoke-WebRequest -UseBasicParsing -Uri '${EXE_URL}' -OutFile $p }; ` +
       `& $p --pack ${psQuote(source)} ${psQuote(out)} ${size}"`;
   }
+
+  const payload = kind === "update" ? " --payload" + (version ? ' --target-version "$4"' : "") : "";
+  const flags = payload || (kind === "batch" ? " --batch" : "");
+  const tailArgs = kind === "batch" ? ' "$1"' : ' "$1" "$2" "$3"';
   const script =
-    `if command -v pack_game >/dev/null; then pack_game "$1" "$2" "$3"; ` +
-    `else tmp=$(mktemp -d) && curl -fsSL "$4" -o "$tmp/pkg.tar.zst" && ` +
-    `tar -xf "$tmp/pkg.tar.zst" -C "$tmp" && "$tmp/usr/bin/pack_game" "$1" "$2" "$3"; fi`;
-  return `sh -c ${shellQuote(script)} sh ${shellQuote(source)} ${shellQuote(out)} ${shellQuote(size)} ${shellQuote(PKG_URL)}`;
+    `if command -v pack_game >/dev/null; then pack_game${flags}${tailArgs}; ` +
+    `else tmp=$(mktemp -d) && curl -fsSL "$5" -o "$tmp/pkg.tar.zst" && ` +
+    `tar -xf "$tmp/pkg.tar.zst" -C "$tmp" && "$tmp/usr/bin/pack_game"${flags}${tailArgs}; fi`;
+  return `sh -c ${shellQuote(script)} sh ${shellQuote(source)} ${shellQuote(out || source)} ` +
+    shellQuote(size) + " " + shellQuote(version || "") + " " + shellQuote(PKG_URL);
 }
 
 function canBuild() {
-  if ($("task").value === "pack")
-    return !!$("packSrc").value.trim() && !!$("packOut").value.trim();
   return !!selected && !!$("dir").value.trim();
 }
 
 function buildCommand() {
-  if ($("task").value === "pack") return packCommand();
   const dir = $("dir").value.trim();
   const connections = $("connections").value;
   const force = $("mode").value === "force";
@@ -234,11 +263,34 @@ function buildCommand() {
   return `sh -c ${shellQuote(script)} sh ${shellQuote(manifest)} ${shellQuote(dir)} ${shellQuote(PKG_URL)}`;
 }
 
+function packReady() {
+  const kind = $("pkind").value;
+  if (detectOs() === "windows" && kind !== "game") return false;
+  return !!$("packSrc").value.trim() && (kind === "batch" || !!$("packOut").value.trim());
+}
+
+function updatePackUi() {
+  const kind = $("pkind").value;
+  const windows = detectOs() === "windows";
+  $("poutrow").style.display = kind === "batch" ? "none" : "block";
+  $("pupdatefields").style.display = kind === "update" ? "block" : "none";
+  $("psourcelabel").textContent = kind === "batch" ? "Parent folder of the update folders"
+    : kind === "update" ? "Folder with only the changed files" : "Game folder";
+  $("packMake").disabled = !packReady();
+  if (windows && kind !== "game") {
+    $("packState").className = "hint bad";
+    $("packState").style.display = "block";
+    $("packState").textContent = "Updates and batch packing run on Linux (pack_game); the Windows exe only packs a game folder.";
+  } else if ($("packState").className === "hint bad") {
+    $("packState").style.display = "none";
+    $("packState").className = "hint";
+  }
+}
+
 $("search").oninput = (e) => render(e.target.value);
 $("refresh").onclick = load;
 $("make").onclick = () => {
   if (!canBuild()) return;
-  const pack = $("task").value === "pack";
   const command = buildCommand();
   $("command").textContent = command;
   $("command").style.display = "block";
@@ -246,15 +298,9 @@ $("make").onclick = () => {
   $("copy").textContent = "Copy";
   $("state").style.display = "none";
   $("explain").style.display = "block";
-  if (pack) {
-    $("explain").textContent = detectOs() === "windows"
-      ? "Paste it into PowerShell. It fetches GameInstaller.exe once, then packs the folder into split tar parts plus game_installer.json in the output folder."
-      : "Paste it into any Arch terminal — bash, zsh, fish, sh. It uses `pack_game` if it is installed, otherwise fetches the package and runs from an unpacked copy, then packs the folder into split tar parts plus game_installer.json.";
-  } else {
-    $("explain").textContent = detectOs() === "windows"
-      ? "Paste it into PowerShell. It fetches GameInstaller.exe once, then streams the parts into the folder you chose; progress prints in that window."
-      : "Paste it into any Arch terminal — bash, zsh, fish, sh. It uses `stream_install` if it is installed, otherwise fetches the package and runs from an unpacked copy, then streams the parts into the folder you chose.";
-  }
+  $("explain").textContent = detectOs() === "windows"
+    ? "Paste it into PowerShell. It fetches GameInstaller.exe once, then streams the parts into the folder you chose; progress prints in that window."
+    : "Paste it into any Arch terminal — bash, zsh, fish, sh. It uses `stream_install` if it is installed, otherwise fetches the package and runs from an unpacked copy, then streams the parts into the folder you chose.";
 };
 $("copy").onclick = async () => {
   try {
@@ -267,19 +313,36 @@ $("copy").onclick = async () => {
   $("state").style.display = "block";
   $("state").textContent = "Select the text above if the clipboard refused.";
 };
-$("os").onchange = () => render($("search").value);
-$("dir").oninput = () => { $("make").disabled = !canBuild(); };
-$("task").onchange = () => {
-  const pack = $("task").value === "pack";
-  $("install-fields").style.display = pack ? "none" : "block";
-  $("pack-fields").style.display = pack ? "block" : "none";
-  $("command").style.display = "none";
-  $("explain").style.display = "none";
-  $("copy").disabled = true;
-  $("make").disabled = !canBuild();
+$("packMake").onclick = () => {
+  if (!packReady()) return;
+  const command = packCommand();
+  $("packCommand").textContent = command;
+  $("packCommand").style.display = "block";
+  $("packCopy").disabled = false;
+  $("packCopy").textContent = "Copy";
+  $("packState").style.display = "none";
+  $("packExplain").style.display = "block";
+  $("packExplain").textContent = detectOs() === "windows"
+    ? "Paste it into PowerShell. It fetches GameInstaller.exe once, then packs the folder into split tar parts plus game_installer.json in the output folder."
+    : "Paste it into any Arch terminal — bash, zsh, fish, sh. It uses `pack_game` if it is installed, otherwise fetches the package and runs from an unpacked copy.";
 };
-for (const id of ["packSrc", "packOut", "packSize"])
-  $(id).oninput = () => { $("make").disabled = !canBuild(); };
+$("packCopy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($("packCommand").textContent);
+    $("packCopy").textContent = "Copied";
+    $("packState").className = "hint ok";
+  } catch {
+    $("packState").className = "hint bad";
+  }
+  $("packState").style.display = "block";
+  $("packState").textContent = "Select the text above if the clipboard refused.";
+};
+$("os").onchange = () => { render($("search").value); updatePackUi(); };
+$("dir").oninput = () => { $("make").disabled = !canBuild(); };
+for (const id of ["packSrc", "packOut", "packSize", "packVersion"])
+  $(id).oninput = updatePackUi;
+$("pkind").onchange = updatePackUi;
+updatePackUi();
 load();
 </script>
 </body>
