@@ -561,6 +561,7 @@ int do_install(const std::string& source, const std::string& target_argument) {
         std::cerr << "\nError: tar.exe exited with " << code << std::endl;
         return 1;
     }
+    progress.close();
     std::error_code ignored;
     fs::remove(target / kStateFile, ignored);
     fs::remove(target / kProgressFile, ignored);
