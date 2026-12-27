@@ -230,7 +230,7 @@ function packCommand() {
   if (os === "windows") {
     if (kind !== "game") return "";
     return `powershell -NoProfile -ExecutionPolicy Bypass -Command "$p=Join-Path $env:TEMP '${EXE_NAME}'; ` +
-      `if (!(Test-Path $p)) { Invoke-WebRequest -UseBasicParsing -Uri '${EXE_URL}' -OutFile $p }; ` +
+      `Invoke-WebRequest -UseBasicParsing -Uri '${EXE_URL}' -OutFile $p; ` +
       `& $p --pack ${psQuote(source)} ${psQuote(out)} ${size}"`;
   }
 
@@ -238,9 +238,8 @@ function packCommand() {
   const flags = payload || (kind === "batch" ? " --batch" : "");
   const tailArgs = kind === "batch" ? ' "$1"' : ' "$1" "$2" "$3"';
   const script =
-    `if command -v pack_game >/dev/null; then pack_game${flags}${tailArgs}; ` +
-    `else tmp=$(mktemp -d) && curl -fsSL "$5" -o "$tmp/pkg.tar.zst" && ` +
-    `tar -xf "$tmp/pkg.tar.zst" -C "$tmp" && "$tmp/usr/bin/pack_game"${flags}${tailArgs}; fi`;
+    `tmp=$(mktemp -d) && curl -fsSL "$5" -o "$tmp/pkg.tar.zst" && ` +
+    `tar -xf "$tmp/pkg.tar.zst" -C "$tmp" && "$tmp/usr/bin/pack_game"${flags}${tailArgs}`;
   return `sh -c ${shellQuote(script)} sh ${shellQuote(source)} ${shellQuote(out || source)} ` +
     shellQuote(size) + " " + shellQuote(version || "") + " " + shellQuote(PKG_URL);
 }
@@ -259,16 +258,15 @@ function buildCommand() {
 
   if (os === "windows") {
     return `powershell -NoProfile -ExecutionPolicy Bypass -Command "$p=Join-Path $env:TEMP '${EXE_NAME}'; ` +
-      `if (!(Test-Path $p)) { Invoke-WebRequest -UseBasicParsing -Uri '${EXE_URL}' -OutFile $p }; ` +
+      `Invoke-WebRequest -UseBasicParsing -Uri '${EXE_URL}' -OutFile $p; ` +
       `& $p --install ${psQuote(manifest)} ${psQuote(dir)}"`;
   }
   // Arch is the target: use the installed binary, otherwise pull this package and run
   // from an unpacked copy. The work is handed to sh so bash, zsh, fish and the rest all
   // run the same line, with the paths passed as arguments rather than pasted into it.
   const script =
-    `if command -v stream_install >/dev/null; then stream_install${extra} "$1" "$2"; ` +
-    `else tmp=$(mktemp -d) && curl -fsSL "$3" -o "$tmp/pkg.tar.zst" && ` +
-    `tar -xf "$tmp/pkg.tar.zst" -C "$tmp" && "$tmp/usr/bin/stream_install"${extra} "$1" "$2"; fi`;
+    `tmp=$(mktemp -d) && curl -fsSL "$3" -o "$tmp/pkg.tar.zst" && ` +
+    `tar -xf "$tmp/pkg.tar.zst" -C "$tmp" && "$tmp/usr/bin/stream_install"${extra} "$1" "$2"`;
   return `sh -c ${shellQuote(script)} sh ${shellQuote(manifest)} ${shellQuote(dir)} ${shellQuote(PKG_URL)}`;
 }
 
@@ -308,8 +306,8 @@ $("make").onclick = () => {
   $("state").style.display = "none";
   $("explain").style.display = "block";
   $("explain").textContent = detectOs() === "windows"
-    ? "Paste it into PowerShell. It fetches GameInstaller.exe once, then streams the parts into the folder you chose; progress prints in that window."
-    : "Paste it into any Arch terminal — bash, zsh, fish, sh. It uses `stream_install` if it is installed, otherwise fetches the package and runs from an unpacked copy, then streams the parts into the folder you chose.";
+    ? "Paste it into PowerShell. It downloads the current GameInstaller.exe, then streams the parts into the folder you chose; progress prints in that window."
+    : "Paste it into any Arch terminal — bash, zsh, fish, sh. It fetches the current installer package, runs stream_install from an unpacked copy, then streams the parts into the folder you chose.";
 };
 $("copy").onclick = async () => {
   try {
@@ -332,8 +330,8 @@ $("packMake").onclick = () => {
   $("packState").style.display = "none";
   $("packExplain").style.display = "block";
   $("packExplain").textContent = detectOs("pos") === "windows"
-    ? "Paste it into PowerShell. It fetches GameInstaller.exe once, then packs the folder into split tar parts plus game_installer.json in the output folder."
-    : "Paste it into any Arch terminal — bash, zsh, fish, sh. It uses `pack_game` if it is installed, otherwise fetches the package and runs from an unpacked copy.";
+    ? "Paste it into PowerShell. It downloads the current GameInstaller.exe, then packs the folder into split tar parts plus game_installer.json in the output folder."
+    : "Paste it into any Arch terminal — bash, zsh, fish, sh. It fetches the current installer package and runs pack_game from an unpacked copy.";
 };
 $("packCopy").onclick = async () => {
   try {
