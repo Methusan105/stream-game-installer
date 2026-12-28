@@ -561,6 +561,92 @@ int do_install(const std::string& source, const std::string& target_argument) {
         std::cerr << "\nError: tar.exe exited with " << code << std::endl;
         return 1;
     }
+
+    std::string next_name = manifest.value("next", std::string());
+    while (!next_name.empty()) {
+        const std::string next_url = base + next_name;
+        std::string next_text;
+        if (next_url.rfind("http://", 0) == 0 || next_url.rfind("https://", 0) == 0) {
+            next_text = fetch_text(next_url);
+        } else {
+            std::ifstream in(expand(next_url));
+            std::stringstream buffer;
+            buffer << in.rdbuf();
+            next_text = buffer.str();
+        }
+        if (next_text.empty()) {
+            std::cerr << "Error: cannot read the update manifest " << next_name << std::endl;
+            return 1;
+        }
+        json update;
+        try {
+            update = json::parse(next_text);
+        } catch (const json::exception& error) {
+            std::cerr << "Error: update manifest is not valid JSON: " << error.what() << std::endl;
+            return 1;
+        }
+        const std::string version = update.value("target_version", next_name);
+        std::cout << "\n  applying update " << version << std::endl;
+
+        for (const auto& removed : update.value("removed", json::array())) {
+            if (!removed.is_string()) continue;
+            std::error_code rm_error;
+            fs::remove_all(target / removed.get<std::string>(), rm_error);
+        }
+
+        std::vector<std::string> up_urls;
+        uint64_t up_total = 0;
+        for (const auto& entry : update["archive_parts"]) {
+            const std::string name = entry.is_object() ? entry.value("name", std::string())
+                                                       : entry.get<std::string>();
+            up_urls.push_back(base + name);
+            up_total += entry.is_object() ? entry.value("size_bytes", uint64_t {0}) : 0;
+        }
+        if (up_urls.empty()) {
+            std::cerr << "Error: update " << version << " lists no parts" << std::endl;
+            return 1;
+        }
+
+        win::Child up_tar;
+        win::spawn(up_tar, "tar.exe",
+                   {"-xf", "-", "-b", "512", "--no-same-owner", "--no-same-permissions",
+                    "-C", target.string()},
+                   true);
+        if (!up_tar.started) {
+            std::cerr << "Error: cannot run tar.exe" << std::endl;
+            return 1;
+        }
+        FILE* up_stdin = _fdopen(win::stdin_fd(up_tar), "wb");
+        FeedContext up_context;
+        up_context.tar_stdin = up_stdin;
+        up_context.total = up_total;
+        for (size_t index = 0; index < up_urls.size(); ++index) {
+            up_context.part = index + 1;
+            up_context.parts = up_urls.size();
+            render_progress(up_context);
+            if (!stream_url_into(up_urls[index], 0, up_context)) {
+                if (up_context.line_open) std::cout << std::endl;
+                std::cerr << "  update part failed; rerun to resume" << std::endl;
+                std::fclose(up_stdin);
+                win::terminate(static_cast<int>(up_tar.info.dwProcessId));
+                return 1;
+            }
+            up_context.last = std::chrono::steady_clock::now();
+            up_context.last_bytes = up_context.received;
+            progress.seekp(0);
+            progress << "downloaded " << up_context.received << "\ntotal " << up_total << "\n";
+            progress.flush();
+        }
+        if (up_context.line_open) std::cout << std::endl;
+        std::fclose(up_stdin);
+        const int up_code = win::wait_for(up_tar);
+        if (up_code != 0) {
+            std::cerr << "Error: tar.exe exited with " << up_code << std::endl;
+            return 1;
+        }
+        next_name = update.value("next", std::string());
+    }
+
     progress.close();
     std::error_code ignored;
     fs::remove(target / kStateFile, ignored);
