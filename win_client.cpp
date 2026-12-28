@@ -652,6 +652,8 @@ int do_install(const std::string& source, const std::string& target_argument) {
     return 0;
 }
 
+}  // namespace
+
 int main(int argc, char** argv) {
     std::vector<std::string> args(argv + 1, argv + argc);
     std::string mode = args.empty() ? "" : args[0];

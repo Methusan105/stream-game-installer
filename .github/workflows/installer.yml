@@ -61,7 +61,7 @@ jobs:
       image: alpine:latest
     steps:
       - name: Install build tools
-        run: apk add --no-cache bash tar build-base curl-dev curl-static openssl-libs-static zlib-static zstd-static brotli-static libidn2-static nghttp2-static nghttp3-static libunistring-static libpsl-static nlohmann-json pkgconf github-cli git python3
+        run: apk add --no-cache bash tar coreutils build-base curl-dev curl-static openssl-libs-static zlib-static zstd-static brotli-static libidn2-static nghttp2-static nghttp3-static libunistring-static libpsl-static nlohmann-json pkgconf github-cli git python3
 
       - name: Checkout
         uses: actions/checkout@v4
