@@ -19,6 +19,7 @@ int main() {
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -163,6 +164,86 @@ std::string human(uint64_t bytes) {
     return buffer;
 }
 
+constexpr size_t kTarBlock = 512;
+
+// A tar member header identifies itself: ustar magic plus a checksum over the
+// block with the checksum field read as spaces.
+bool is_tar_header(const char* block) {
+    if (std::memcmp(block + 257, "ustar", 5) != 0) return false;
+    uint64_t stored = 0;
+    bool digits = false;
+    for (int i = 148; i < 156; ++i) {
+        const char c = block[i];
+        if (c == '\0' || c == ' ') break;
+        if (c < '0' || c > '7') return false;
+        digits = true;
+        stored = stored * 8 + static_cast<uint64_t>(c - '0');
+    }
+    if (!digits) return false;
+    uint64_t sum = 0;
+    for (int i = 0; i < 512; ++i) {
+        sum += (i >= 148 && i < 156) ? ' ' : static_cast<unsigned char>(block[i]);
+    }
+    return sum == stored;
+}
+
+// Watches the bytes on their way to tar and remembers where the last member
+// started, so a resumed stream lands on a real member boundary (including the
+// GNU LongLink block that carries a long name).
+class TarScanner {
+public:
+    void begin_part(int part, uint64_t start_offset) {
+        part_ = part;
+        block_start_ = start_offset;
+        filled_ = 0;
+        pending_ = 0;
+    }
+
+    void feed(const char* data, size_t size) {
+        while (size > 0) {
+            const size_t take = std::min(size, kTarBlock - filled_);
+            std::memcpy(block_.data() + filled_, data, take);
+            filled_ += take;
+            data += take;
+            size -= take;
+            if (filled_ == kTarBlock) {
+                if (pending_ > 0) {
+                    --pending_;
+                } else if (is_tar_header(block_.data())) {
+                    best_part_ = part_;
+                    best_offset_ = block_start_;
+                    have_ = true;
+                    const char type = block_[156];
+                    if (type == 'L' || type == 'K') {
+                        char size_field[13] = {};
+                        std::memcpy(size_field, block_.data() + 124, 12);
+                        const uint64_t bytes = std::strtoull(size_field, nullptr, 8);
+                        pending_ = (bytes + kTarBlock - 1) / kTarBlock + 1;
+                    }
+                }
+                block_start_ += kTarBlock;
+                filled_ = 0;
+            }
+        }
+    }
+
+    bool have() const { return have_; }
+    int part() const { return best_part_; }
+    uint64_t offset() const { return best_offset_; }
+
+private:
+    std::array<char, kTarBlock> block_ {};
+    size_t filled_ = 0;
+    uint64_t block_start_ = 0;
+    size_t pending_ = 0;
+    int part_ = 0;
+    int best_part_ = -1;
+    uint64_t best_offset_ = 0;
+    bool have_ = false;
+};
+
+void save_resume(const fs::path& target, int part, uint64_t offset, bool keep);
+
 struct FeedContext {
     FILE* tar_stdin = nullptr;
     uint64_t received = 0;
@@ -175,6 +256,9 @@ struct FeedContext {
     double smoothed = 0.0;
     bool line_open = false;
     int line_last = 0;
+    TarScanner scanner;
+    fs::path target;
+    bool keep = false;
 };
 
 std::string clock_text(double seconds) {
@@ -256,6 +340,7 @@ bool stream_url_into(const std::string& url, uint64_t from, FeedContext& context
             std::fwrite(data, 1, size, context.tar_stdin);
             std::fflush(context.tar_stdin);
         }
+        context.scanner.feed(data, size);
         context.received += size;
         const auto now = std::chrono::steady_clock::now();
         const double elapsed = std::chrono::duration<double>(now - context.last).count();
@@ -267,6 +352,9 @@ bool stream_url_into(const std::string& url, uint64_t from, FeedContext& context
             context.last = now;
             context.last_bytes = context.received;
             render_progress(context);
+            if (context.scanner.have())
+                save_resume(context.target, context.scanner.part(), context.scanner.offset(),
+                            context.keep);
         }
         return size;
     });
@@ -516,6 +604,8 @@ int do_install(const std::string& source, const std::string& target_argument) {
     FeedContext context;
     context.tar_stdin = tar_stdin;
     context.total = total;
+    context.target = target;
+    context.keep = keep;
     std::ofstream progress(target / kProgressFile, std::ios::trunc);
 
     for (size_t index = 0; index < urls.size(); ++index) {
@@ -526,11 +616,11 @@ int do_install(const std::string& source, const std::string& target_argument) {
         const uint64_t from = static_cast<int>(index) == resume.part ? resume.offset : 0;
         context.part = index + 1;
         context.parts = urls.size();
+        context.scanner.begin_part(static_cast<int>(index), from);
         render_progress(context);
         if (!stream_url_into(urls[index], from, context)) {
             if (context.line_open) std::cout << std::endl;
             std::cerr << "  that part failed; rerun to resume" << std::endl;
-            save_resume(target, static_cast<int>(index), 0, keep);
             std::fclose(tar_stdin);
             win::terminate(static_cast<int>(tar.info.dwProcessId));
             return 1;
@@ -548,7 +638,6 @@ int do_install(const std::string& source, const std::string& target_argument) {
         progress.seekp(0);
         progress << "downloaded " << context.received << "\ntotal " << total << "\n";
         progress.flush();
-        save_resume(target, static_cast<int>(index) + 1, 0, keep);
     }
     if (context.line_open) std::cout << std::endl;
 
