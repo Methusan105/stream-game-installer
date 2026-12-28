@@ -141,7 +141,8 @@ pre{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padd
 <script>
 const REPO = "Methusan105/Games-and-Programs";
 const EXE_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr/GameInstaller.exe";
-let PKG_URL = "https://github.com/Methusan105/archconfig/releases/download/mr";
+const SI_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr/stream_install";
+const PG_URL = "https://github.com/Methusan105/stream-game-installer/releases/download/mr/pack_game";
 let EXE_NAME = "GameInstaller.exe";
 
 let games = [], selected = null;
@@ -157,13 +158,10 @@ function detectOs(selectId) {
 }
 
 async function loadPackageUrl() {
-  const mr = await fetch("https://api.github.com/repos/Methusan105/archconfig/releases/tags/mr", {
+  const mr = await fetch("https://api.github.com/repos/Methusan105/stream-game-installer/releases/tags/mr", {
     headers: { Accept: "application/vnd.github+json" },
   }).then(r => r.json()).catch(() => null);
   const assets = (mr && mr.assets) || [];
-  const asset = assets.find(a => (a.name || "").startsWith("stream-game-installer-") &&
-                                   (a.name || "").endsWith(".pkg.tar.zst"));
-  if (asset) PKG_URL = asset.browser_download_url;
   const exe = assets.find(a => a.name === "GameInstaller.exe");
   if (exe && exe.updated_at) EXE_NAME = `GameInstaller-${exe.updated_at.slice(0, 16).replace(/[-:T]/g, "")}.exe`;
 }
@@ -238,10 +236,10 @@ function packCommand() {
   const flags = payload || (kind === "batch" ? " --batch" : "");
   const tailArgs = kind === "batch" ? ' "$1"' : ' "$1" "$2" "$3"';
   const script =
-    `tmp=$(mktemp -d) && curl -fsSL "$5" -o "$tmp/pkg.tar.zst" && ` +
-    `tar -xf "$tmp/pkg.tar.zst" -C "$tmp" && "$tmp/usr/bin/pack_game"${flags}${tailArgs}`;
+    `tmp=$(mktemp -d) && curl -fsSL "$5" -o "$tmp/pack_game" && chmod +x "$tmp/pack_game" && ` +
+    `"$tmp/pack_game"${flags}${tailArgs}`;
   return `sh -c ${shellQuote(script)} sh ${shellQuote(source)} ${shellQuote(out || source)} ` +
-    shellQuote(size) + " " + shellQuote(version || "") + " " + shellQuote(PKG_URL);
+    shellQuote(size) + " " + shellQuote(version || "") + " " + shellQuote(PG_URL);
 }
 
 function canBuild() {
@@ -265,9 +263,9 @@ function buildCommand() {
   // from an unpacked copy. The work is handed to sh so bash, zsh, fish and the rest all
   // run the same line, with the paths passed as arguments rather than pasted into it.
   const script =
-    `tmp=$(mktemp -d) && curl -fsSL "$3" -o "$tmp/pkg.tar.zst" && ` +
-    `tar -xf "$tmp/pkg.tar.zst" -C "$tmp" && "$tmp/usr/bin/stream_install"${extra} "$1" "$2"`;
-  return `sh -c ${shellQuote(script)} sh ${shellQuote(manifest)} ${shellQuote(dir)} ${shellQuote(PKG_URL)}`;
+    `tmp=$(mktemp -d) && curl -fsSL "$3" -o "$tmp/stream_install" && chmod +x "$tmp/stream_install" && ` +
+    `"$tmp/stream_install"${extra} "$1" "$2"`;
+  return `sh -c ${shellQuote(script)} sh ${shellQuote(manifest)} ${shellQuote(dir)} ${shellQuote(SI_URL)}`;
 }
 
 function packReady() {
@@ -307,7 +305,7 @@ $("make").onclick = () => {
   $("explain").style.display = "block";
   $("explain").textContent = detectOs() === "windows"
     ? "Paste it into PowerShell. It downloads the current GameInstaller.exe, then streams the parts into the folder you chose; progress prints in that window."
-    : "Paste it into any Arch terminal — bash, zsh, fish, sh. It fetches the current installer package, runs stream_install from an unpacked copy, then streams the parts into the folder you chose.";
+    : "Paste it into any Linux terminal — bash, zsh, fish, sh. It fetches the current static stream_install binary, then streams the parts into the folder you chose.";
 };
 $("copy").onclick = async () => {
   try {
@@ -331,7 +329,7 @@ $("packMake").onclick = () => {
   $("packExplain").style.display = "block";
   $("packExplain").textContent = detectOs("pos") === "windows"
     ? "Paste it into PowerShell. It downloads the current GameInstaller.exe, then packs the folder into split tar parts plus game_installer.json in the output folder."
-    : "Paste it into any Arch terminal — bash, zsh, fish, sh. It fetches the current installer package and runs pack_game from an unpacked copy.";
+    : "Paste it into any Linux terminal — bash, zsh, fish, sh. It fetches the current static pack_game binary and packs the folder.";
 };
 $("packCopy").onclick = async () => {
   try {

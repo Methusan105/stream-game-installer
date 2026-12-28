@@ -1,8 +1,7 @@
 name: Stream Game Installer
 
-# Cross-compiles GameInstaller.exe and publishes it to the 'mr' release here.
-# The Arch package is built and published by the archconfig repository, which
-# owns the pacman repository and its methurepos database.
+# Builds the Windows exe and the two static Linux CLIs (stream_install,
+# pack_game) and publishes all three to the 'mr' release here.
 
 on:
   workflow_dispatch:
@@ -54,4 +53,70 @@ jobs:
         with:
           name: GameInstaller-windows
           path: GameInstaller.exe
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-latest
+    container:
+      image: alpine:latest
+    steps:
+      - name: Install build tools
+        run: apk add --no-cache build-base curl-dev curl-static openssl-libs-static zlib-static zstd-static brotli-static libidn2-static nghttp2-static nghttp3-static libunistring-static libpsl-static nlohmann-json pkgconf github-cli git python3
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build the static CLI tools
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          g++ -std=c++17 -O2 -pthread -s stream_install.cpp -o stream_install \
+            -static $(pkg-config --static --libs libcurl)
+          g++ -std=c++17 -O2 -pthread -s pack_game.cpp -o pack_game -static
+          file stream_install pack_game
+          ls -l stream_install pack_game
+
+      - name: Smoke test pack and install
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          ./pack_game --version
+          ./stream_install --version
+          work=$(mktemp -d)
+          mkdir -p "$work/game/sub" "$work/out" "$work/inst"
+          head -c 1500000 /dev/urandom > "$work/game/a.bin"
+          head -c 900000 /dev/urandom > "$work/game/sub/b.bin"
+          echo hello > "$work/game/note.txt"
+          ./pack_game "$work/game" "$work/out" 1
+          cd "$work/out"
+          python3 -m http.server 8790 --bind 127.0.0.1 >/dev/null 2>&1 &
+          server=$!
+          sleep 1
+          cd - >/dev/null
+          ./stream_install "http://127.0.0.1:8790/game_installer.json" "$work/inst"
+          kill $server 2>/dev/null || true
+          for f in a.bin sub/b.bin note.txt; do
+            cmp "$work/game/$f" "$work/inst/$f"
+          done
+          echo "static CLI smoke test passed"
+
+      - name: Publish the Linux CLIs
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          gh release view mr --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create mr --repo "$GITHUB_REPOSITORY" --title "mr" \
+              --notes "The installer builds."
+          gh release upload mr stream_install pack_game --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Upload the Linux CLIs
+        uses: actions/upload-artifact@v4
+        with:
+          name: stream-game-installer-linux
+          path: |
+            stream_install
+            pack_game
           if-no-files-found: error
