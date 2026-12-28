@@ -212,7 +212,7 @@ public:
         filled_ = 0;
         have_ = false;
         last_header_ = 0;
-        longlink_pending_ = false;
+        pending_blocks_ = 0;
     }
 
     void feed(const char* data, size_t size) {
@@ -225,20 +225,24 @@ public:
             size -= take;
             position_ += take;
             if (filled_ == kTarBlock) {
-                if (is_tar_header(block_.data())) {
+                if (pending_blocks_ > 0) {
+                    --pending_blocks_;
+                } else if (is_tar_header(block_.data())) {
                     const char type = block_.data()[156];
-                    // A GNU LongLink block owns the member that follows: resuming at
-                    // the member's own header would lose the full name, so the
-                    // boundary is the LongLink block itself.
-                    if (!longlink_pending_) {
-                        last_header_ = block_start_;
-                        have_ = true;
-                        best_part_ = part_hint_;
-                        best_offset_ = block_start_;
+                    last_header_ = block_start_;
+                    have_ = true;
+                    best_part_ = part_hint_;
+                    best_offset_ = block_start_;
+                    // A GNU LongLink block owns the member that follows (its data
+                    // blocks and then the member's own header): resuming at that
+                    // header would lose the full name, so the boundary is the
+                    // LongLink block itself.
+                    if (type == 'L' || type == 'K') {
+                        char size_field[13] = {};
+                        std::memcpy(size_field, block_.data() + 124, 12);
+                        const uint64_t bytes = std::strtoull(size_field, nullptr, 8);
+                        pending_blocks_ = (bytes + kTarBlock - 1) / kTarBlock + 1;
                     }
-                    longlink_pending_ = (type == 'L' || type == 'K');
-                } else {
-                    longlink_pending_ = false;
                 }
                 block_start_ += kTarBlock;
                 filled_ = 0;
@@ -264,7 +268,7 @@ private:
     uint64_t block_start_ = 0;
     uint64_t last_header_ = 0;
     bool have_ = false;
-    bool longlink_pending_ = false;
+    size_t pending_blocks_ = 0;
     int part_hint_ = 0;
     int best_part_ = -1;
     uint64_t best_offset_ = 0;
