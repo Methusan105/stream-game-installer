@@ -2299,15 +2299,15 @@ int main(int argc, char* argv[]) {
     const auto start_time = std::chrono::steady_clock::now();
 
     std::thread pipe_writer([&] {
-        Chunk chunk;
+        auto chunk = std::make_unique<Chunk>();
         while (true) {
             bool drained = false;
-            while (ring->pop(chunk)) {
+            while (ring->pop(*chunk)) {
                 drained = true;
                 size_t written = 0;
-                while (written < chunk.size) {
-                    const ssize_t n = write(pipe_write_fd, chunk.data + written,
-                                            chunk.size - written);
+                while (written < chunk->size) {
+                    const ssize_t n = write(pipe_write_fd, chunk->data + written,
+                                            chunk->size - written);
                     if (n > 0) {
                         written += static_cast<size_t>(n);
                         continue;
@@ -2317,7 +2317,7 @@ int main(int argc, char* argv[]) {
                     abort.store(true, std::memory_order_release);
                     return;
                 }
-                delivered.fetch_add(chunk.size, std::memory_order_relaxed);
+                delivered.fetch_add(chunk->size, std::memory_order_relaxed);
             }
             if (download_complete.load(std::memory_order_acquire)) {
                 if (!drained) return;
