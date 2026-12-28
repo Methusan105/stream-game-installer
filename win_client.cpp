@@ -533,7 +533,7 @@ int do_install(const std::string& source, const std::string& target_argument) {
         if (!stream_url_into(urls[index], from, context)) {
             if (context.line_open) std::cout << std::endl;
             std::cerr << "  that part failed; rerun to resume" << std::endl;
-            save_resume(target, static_cast<int>(index), context.received, keep);
+            save_resume(target, static_cast<int>(index), 0, keep);
             std::fclose(tar_stdin);
             win::terminate(static_cast<int>(tar.info.dwProcessId));
             return 1;
