@@ -212,6 +212,7 @@ public:
         filled_ = 0;
         have_ = false;
         last_header_ = 0;
+        longlink_pending_ = false;
     }
 
     void feed(const char* data, size_t size) {
@@ -225,10 +226,19 @@ public:
             position_ += take;
             if (filled_ == kTarBlock) {
                 if (is_tar_header(block_.data())) {
-                    last_header_ = block_start_;
-                    have_ = true;
-                    best_part_ = part_hint_;
-                    best_offset_ = block_start_;
+                    const char type = block_.data()[156];
+                    // A GNU LongLink block owns the member that follows: resuming at
+                    // the member's own header would lose the full name, so the
+                    // boundary is the LongLink block itself.
+                    if (!longlink_pending_) {
+                        last_header_ = block_start_;
+                        have_ = true;
+                        best_part_ = part_hint_;
+                        best_offset_ = block_start_;
+                    }
+                    longlink_pending_ = (type == 'L' || type == 'K');
+                } else {
+                    longlink_pending_ = false;
                 }
                 block_start_ += kTarBlock;
                 filled_ = 0;
@@ -254,6 +264,7 @@ private:
     uint64_t block_start_ = 0;
     uint64_t last_header_ = 0;
     bool have_ = false;
+    bool longlink_pending_ = false;
     int part_hint_ = 0;
     int best_part_ = -1;
     uint64_t best_offset_ = 0;
